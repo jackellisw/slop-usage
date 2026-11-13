@@ -1,6 +1,5 @@
 #if os(macOS)
 import AppKit
-import ServiceManagement
 import SwiftUI
 import UsageCore
 
@@ -39,15 +38,13 @@ struct Palette {
 struct UsagePanel: View {
     @EnvironmentObject var store: UsageStore
     @Environment(\.colorScheme) private var scheme
-    @State private var showSettings = false
-
     var body: some View {
         let palette = Palette(scheme: scheme)
         VStack(alignment: .leading, spacing: 0) {
             header(palette)
             Divider()
-            if showSettings {
-                SettingsView(done: { showSettings = false })
+            if store.showSettings {
+                SettingsView(done: { store.showSettings = false })
             } else if store.snapshots.isEmpty {
                 HStack {
                     Spacer()
@@ -77,9 +74,9 @@ struct UsagePanel: View {
 
     private func header(_ palette: Palette) -> some View {
         HStack(spacing: 10) {
-            Text(showSettings ? "Settings" : "AI Usage").font(.system(size: 13, weight: .semibold))
+            Text(store.showSettings ? "Settings" : "AI Usage").font(.system(size: 13, weight: .semibold))
             Spacer()
-            if !showSettings {
+            if !store.showSettings {
                 if store.isRefreshing {
                     ProgressView().controlSize(.small)
                 } else if let updated = store.lastUpdated {
@@ -96,13 +93,13 @@ struct UsagePanel: View {
                 .help("Refresh now (⌘R)")
             }
             Button {
-                showSettings.toggle()
+                store.showSettings.toggle()
             } label: {
-                Image(systemName: showSettings ? "chevron.backward" : "gearshape")
+                Image(systemName: store.showSettings ? "chevron.backward" : "gearshape")
             }
             .buttonStyle(.borderless)
             .keyboardShortcut(",")
-            .help(showSettings ? "Back" : "Settings (⌘,)")
+            .help(store.showSettings ? "Back" : "Settings (⌘,)")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
@@ -264,8 +261,6 @@ struct SettingsView: View {
     @EnvironmentObject var store: UsageStore
     @Environment(\.colorScheme) private var scheme
     let done: () -> Void
-    @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
-    @State private var loginError: String?
 
     var body: some View {
         let palette = Palette(scheme: scheme)
@@ -313,10 +308,12 @@ struct SettingsView: View {
                     .labelsHidden()
                     .frame(width: 180)
                 }
-                Toggle("Launch at login", isOn: $launchAtLogin)
-                    .toggleStyle(.checkbox)
-                    .onChange(of: launchAtLogin) { on in setLaunchAtLogin(on) }
-                if let loginError {
+                Toggle("Launch at login", isOn: Binding(
+                    get: { store.launchAtLogin },
+                    set: { store.setLaunchAtLogin($0) }
+                ))
+                .toggleStyle(.checkbox)
+                if let loginError = store.loginError {
                     Text(loginError)
                         .font(.system(size: 11))
                         .foregroundStyle(palette.warning)
@@ -352,18 +349,6 @@ struct SettingsView: View {
             Text(label)
             Spacer()
             control()
-        }
-    }
-
-    private func setLaunchAtLogin(_ on: Bool) {
-        let current = SMAppService.mainApp.status == .enabled
-        guard on != current else { return }
-        do {
-            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-            loginError = nil
-        } catch {
-            loginError = "Couldn't change the login item (\(error.localizedDescription)). Move the app to /Applications first."
-            launchAtLogin = current
         }
     }
 

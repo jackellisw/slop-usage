@@ -1,6 +1,7 @@
 #if os(macOS)
 import AppKit
 import Foundation
+import ServiceManagement
 import UsageCore
 
 enum MenuBarStyle: String, CaseIterable, Identifiable {
@@ -45,6 +46,14 @@ final class UsageStore: ObservableObject {
     @Published private(set) var lastUpdated: Date?
     /// Ticks every 30s so "resets in…" countdowns stay current.
     @Published private(set) var now = Date()
+
+    // UI state lives here rather than in SwiftUI `@State`: on the macOS 27 SDK `@State` is a
+    // macro whose plugin ships only with full Xcode, so `@State` breaks Command Line Tools builds.
+    @Published var showSettings = false {
+        didSet { if showSettings { syncLaunchAtLogin() } }
+    }
+    @Published private(set) var launchAtLogin = SMAppService.mainApp.status == .enabled
+    @Published private(set) var loginError: String?
 
     @Published var refreshMinutes: Int {
         didSet { defaults.set(refreshMinutes, forKey: Keys.refresh); scheduleTimer() }
@@ -126,6 +135,23 @@ final class UsageStore: ObservableObject {
         }
         lastUpdated = Date()
         now = Date()
+    }
+
+    // MARK: Launch at login
+
+    private func syncLaunchAtLogin() {
+        launchAtLogin = SMAppService.mainApp.status == .enabled
+    }
+
+    func setLaunchAtLogin(_ on: Bool) {
+        guard on != (SMAppService.mainApp.status == .enabled) else { return syncLaunchAtLogin() }
+        do {
+            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+            loginError = nil
+        } catch {
+            loginError = "Couldn't change the login item (\(error.localizedDescription)). Move the app to /Applications first."
+        }
+        syncLaunchAtLogin()
     }
 
     // MARK: Menu bar label data
