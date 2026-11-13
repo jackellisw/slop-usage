@@ -1,52 +1,96 @@
 #if os(macOS)
 import AppKit
+import Combine
 import SwiftUI
 import UsageCore
 
 @main
 struct SlopUsageApp: App {
-    @StateObject private var store = UsageStore()
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
+    // Everything lives in the status item + popover owned by AppDelegate.
     var body: some Scene {
-        MenuBarExtra {
-            UsagePanel()
-                .environmentObject(store)
-        } label: {
-            MenuBarLabel(store: store)
-        }
-        .menuBarExtraStyle(.window)
+        Settings { EmptyView() }
     }
 }
 
-struct MenuBarLabel: View {
-    @ObservedObject var store: UsageStore
+/// Uses NSStatusItem + NSPopover rather than SwiftUI's MenuBarExtra: MenuBarExtra's window
+/// doesn't resize when its content changes (the settings view got clipped), and doesn't
+/// let us force a light/dark appearance.
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var store: UsageStore!
+    private var statusItem: NSStatusItem!
+    private let popover = NSPopover()
+    private var cancellables = Set<AnyCancellable>()
 
-    var body: some View {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.accessory)
+        store = UsageStore()
+
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        if let button = statusItem.button {
+            button.target = self
+            button.action = #selector(togglePopover(_:))
+            button.imagePosition = .imageLeading
+            button.font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+        }
+
+        let host = NSHostingController(rootView: UsagePanel().environmentObject(store))
+        host.sizingOptions = .preferredContentSize // popover follows the SwiftUI content's height
+        popover.contentViewController = host
+        popover.behavior = .transient
+        popover.animates = true
+
+        // objectWillChange fires *before* the change; hop to the next run loop pass to read new values.
+        store.objectWillChange
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.render() }
+            .store(in: &cancellables)
+        render()
+    }
+
+    @objc private func togglePopover(_ sender: Any?) {
+        guard let button = statusItem.button else { return }
+        if popover.isShown {
+            popover.performClose(sender)
+        } else {
+            store.refreshIfStale()
+            NSApp.activate(ignoringOtherApps: true)
+            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+            popover.contentViewController?.view.window?.makeKey()
+        }
+    }
+
+    private func render() {
+        popover.appearance = store.theme.appearance
+        guard let button = statusItem?.button else { return }
+
         let values = store.labelSnapshots.map(\.peakPercent)
+        let symbol = NSImage(systemSymbolName: "chart.bar.fill", accessibilityDescription: "AI usage")
+        var image: NSImage?
+        var title = ""
+
         if values.isEmpty {
-            Image(systemName: "chart.bar.fill")
+            image = symbol
         } else {
             switch store.menuBarStyle {
-            case .barsAndPercent:
-                HStack(spacing: 4) {
-                    Image(nsImage: BarsIcon.make(values))
-                    Text(store.peakText)
-                }
-            case .bars:
-                Image(nsImage: BarsIcon.make(values))
-            case .perProvider:
-                Text(store.perProviderText)
-            case .highest:
-                HStack(spacing: 4) {
-                    Image(systemName: "chart.bar.fill")
-                    Text(store.peakText)
-                }
+            case .barsAndPercent: image = BarsIcon.make(values); title = store.peakText
+            case .bars: image = BarsIcon.make(values)
+            case .perProvider: title = store.perProviderText
+            case .highest: image = symbol; title = store.peakText
             }
         }
+        button.image = image
+        button.title = title
+        button.toolTip = store.labelSnapshots
+            .map { "\($0.id.displayName): \($0.peakPercent.map(UsageFormat.percent) ?? "–")" }
+            .joined(separator: "\n")
     }
 }
 
 /// A tiny template image: one vertical bar per provider, filled to its highest usage.
+/// Template images are tinted by macOS, so it matches light and dark menu bars.
 enum BarsIcon {
     static func make(_ values: [Double?]) -> NSImage {
         let barWidth: CGFloat = 4, gap: CGFloat = 2.5, height: CGFloat = 15
@@ -65,7 +109,7 @@ enum BarsIcon {
             }
             return true
         }
-        image.isTemplate = true // adapts to light/dark menu bars
+        image.isTemplate = true
         return image
     }
 }

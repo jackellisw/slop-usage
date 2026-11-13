@@ -31,7 +31,7 @@ git clone <this repo> && cd slop-usage
 scripts/build-app.sh --install      # builds, copies to /Applications, launches
 ```
 
-Then open the dropdown → ⚙ → **Launch at login**.
+Then open the dropdown → ⚙ to turn on **Launch at login** and pick a **Theme** (System / Light / Dark).
 
 There's also a terminal version: `swift run slop-usage` (or `slop-usage --json`, or
 `slop-usage claude codex`). The built app also contains it at
@@ -79,5 +79,5 @@ swift test             # parser + SQLite tests
 swift run slop-usage   # print current usage
 ```
 
-`Sources/UsageCore` holds the providers (Foundation only). `Sources/SlopUsage` is the SwiftUI
-`MenuBarExtra` app, and `Sources/slop-usage` is the CLI.
+`Sources/UsageCore` holds the providers (Foundation only). `Sources/SlopUsage` is the menu bar app
+(an `NSStatusItem` with a SwiftUI popover), and `Sources/slop-usage` is the CLI.

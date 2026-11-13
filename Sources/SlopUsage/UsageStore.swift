@@ -17,6 +17,27 @@ enum MenuBarStyle: String, CaseIterable, Identifiable {
     }
 }
 
+enum AppTheme: String, CaseIterable, Identifiable {
+    case system, light, dark
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .system: return "System"
+        case .light: return "Light"
+        case .dark: return "Dark"
+        }
+    }
+    /// nil = follow macOS.
+    var appearance: NSAppearance? {
+        switch self {
+        case .system: return nil
+        case .light: return NSAppearance(named: .aqua)
+        case .dark: return NSAppearance(named: .darkAqua)
+        }
+    }
+}
+
 @MainActor
 final class UsageStore: ObservableObject {
     @Published private(set) var snapshots: [ProviderSnapshot] = []
@@ -31,6 +52,9 @@ final class UsageStore: ObservableObject {
     @Published var menuBarStyle: MenuBarStyle {
         didSet { defaults.set(menuBarStyle.rawValue, forKey: Keys.style) }
     }
+    @Published var theme: AppTheme {
+        didSet { defaults.set(theme.rawValue, forKey: Keys.theme) }
+    }
     @Published var enabled: Set<ProviderID> {
         didSet {
             defaults.set(ProviderID.allCases.filter { !enabled.contains($0) }.map(\.rawValue), forKey: Keys.disabled)
@@ -40,7 +64,7 @@ final class UsageStore: ObservableObject {
     }
 
     private enum Keys {
-        static let refresh = "refreshMinutes", style = "menuBarStyle", disabled = "disabledProviders"
+        static let refresh = "refreshMinutes", style = "menuBarStyle", theme = "theme", disabled = "disabledProviders"
     }
     private let defaults = UserDefaults.standard
     private var refreshTimer: Timer?
@@ -51,6 +75,7 @@ final class UsageStore: ObservableObject {
         let mins = stored.integer(forKey: Keys.refresh)
         refreshMinutes = mins > 0 ? mins : 5
         menuBarStyle = MenuBarStyle(rawValue: stored.string(forKey: Keys.style) ?? "") ?? .barsAndPercent
+        theme = AppTheme(rawValue: stored.string(forKey: Keys.theme) ?? "") ?? .system
         let disabled = Set((stored.stringArray(forKey: Keys.disabled) ?? []).compactMap(ProviderID.init(rawValue:)))
         enabled = Set(ProviderID.allCases).subtracting(disabled)
 
